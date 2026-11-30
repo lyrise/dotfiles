@@ -31,7 +31,7 @@ Before marking it ready, confirm the following.
 1. The description meets the requirements in `pull-request-description.md`
 2. If there are numerical claims, they meet the measurement and verification requirements in `measured-claims.md`
 3. CI has passed
-4. The `verifier` has given `pass` on the independent verification of the artifacts, the self-review is complete, and the necessary line comments have been posted after approval
+4. The change verification in `change-verification.md` is done for the latest commits, the `verifier` has given `pass` on the independent verification of the diff, the evidence, and the artifacts, the self-review is complete, and the necessary line comments have been posted after approval
 5. If the dependency has been merged, the base has been changed back to the default branch
 6. Out-of-scope problems have been recorded
 
