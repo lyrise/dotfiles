@@ -1,17 +1,17 @@
 ---
 name: paseo-resume
-description: Procedure for automatically resuming a Paseo agent five minutes after the reset time when it has stopped on a rate limit or usage limit (usage limit / rate limit / limit reset). Covers checking the target agent's state and pending approvals, preventing duplicate sends, and creating and verifying a one-shot schedule. Always use when asked to resume or defer-resume a Paseo agent after its limit is lifted, e.g., "it stopped on a rate limit", "resume it once the limit resets", "limit reset at 23:10", "the usage limit hit, continue later", 「レート制限で止まった」「リセットされたら再開して」「23:10 に制限リセット」「使用制限がかかったから後で続けて」.
+description: Procedure for automatically resuming a Paseo agent five minutes after the reset time when it has stopped on a rate limit or usage limit (usage limit / rate limit / limit reset). Covers checking the target agent's state and pending approvals, preventing duplicate sends, and creating and verifying a one-shot heartbeat on the calling agent that sends the resume prompt to the target. Always use when asked to resume or defer-resume a Paseo agent after its limit is lifted, e.g., "it stopped on a rate limit", "resume it once the limit resets", "limit reset at 23:10", "the usage limit hit, continue later", 「レート制限で止まった」「リセットされたら再開して」「23:10 に制限リセット」「使用制限がかかったから後で続けて」.
 ---
 
 # Deferred Resume of a Paseo Agent After a Rate Limit Reset
 
-When a Paseo agent stops on a rate limit, having a human keep re-prompting it until the reset time is unproductive. This procedure creates a schedule that fires once, five minutes after the reset time, and has a helper agent continue the target's existing conversation. See the paseo skill for the detailed specifications of the Paseo tools.
+When a Paseo agent stops on a rate limit, having a human keep re-prompting it until the reset time is unproductive. This procedure creates a one-shot heartbeat on the agent that runs it, five minutes after the reset time. When the heartbeat fires, that same agent checks the target's state and sends the resume prompt to the target's existing conversation. No new agent is created. See the paseo skill for the detailed specifications of the Paseo tools.
 
-A confirmation is the fallback, not the default. The normal run goes from the user's message to an enabled, verified schedule without interrupting the user. The interruption budget is one question per run, and most runs need none.
+A confirmation is the fallback, not the default. The normal run goes from the user's message to a verified heartbeat without interrupting the user. The interruption budget is one question per run, and most runs need none.
 
 ## Default Path
 
-Carry the whole flow through — identify, check state, read the reset time, ask at most once, create, pause, configure, verify, enable, report — without stopping for the user, unless one of the cases in "The Only Cases That Justify a Question" applies. The target is the one inference that is never made silently; every other open item either resolves from the record or joins the single question.
+Carry the whole flow through — identify, check state, read the reset time, ask at most once, create, verify, report — without stopping for the user, unless one of the cases in "The Only Cases That Justify a Question" applies. The target is the one inference that is never made silently; every other open item either resolves from the record or joins the single question.
 
 The question, when it is needed, is asked **once, after the read-only work of steps 1–3 and before the first side effect**. It carries every open item at that point: the target (only when it had to be inferred), the time zone, the reset time, and a limit notice that could not be corroborated. After that answer, do not ask again in the same run; interpret, execute, and put the interpretation and the verification results in the single final report.
 
@@ -22,7 +22,7 @@ The question, when it is needed, is asked **once, after the read-only work of st
 - The latest activity does not corroborate the limit notice, so the run cannot tell on its own whether continuing is wanted.
 - No reset time is available.
 
-If the target ID is explicit, the time zone and reset time are readable, and the limit notice is corroborated, create the schedule with no question at all.
+If the target ID is explicit, the time zone and reset time are readable, and the limit notice is corroborated, create the heartbeat with no question at all.
 
 ### Stops, Not Questions
 
@@ -30,62 +30,31 @@ Check these internally and end the run with the single report. They are not reas
 
 - The target is `running` or has `requiresAttention`.
 - The target has pending approvals.
-- An active or paused schedule already targets the same agent.
 - A question would be required but no user can answer (unattended run). Stop and report instead of guessing.
 
-A configuration failure is not a question either. If a schedule was created, delete it; include the reason and the unverified items in the final report; and if the scheduled resume time has already passed, still do the single immediate send from step 5. The two outcomes are not exclusive.
+A creation or verification failure is not a question either. If a heartbeat was created, delete it; include the reason and the unverified items in the final report. If the scheduled resume time has already passed and the heartbeat is confirmed deleted, still do the single immediate send from step 5. If the heartbeat cannot be confirmed deleted, do not send; report its ID and its actual state from the response. Only an active heartbeat with `lastRunAt` null may still fire; a `completed` heartbeat, or an active one whose `lastRunAt` is set under `maxRuns: 1`, will not fire again.
 
 ## Key Premises (Why This Procedure)
 
-- `create_heartbeat` cannot be used. A heartbeat re-prompts the caller itself and has no argument to specify a target agent. It assumes an agent-scoped session.
-- `create_schedule` launches a new agent (the helper). Continuing the existing conversation is achieved by the helper sending to the target's agent ID with `paseo_send_agent_prompt`. `send_agent_prompt` can continue the target's existing conversation.
-- Creating an agent-scoped schedule may inherit the caller's mode and provider settings and features. Check the approval mode and plan mode separately. Changing only the approval mode does not necessarily disable plan mode.
-- Automatic review (blanket approval in OpenCode) applies to the helper's own MCP calls. It is distinct from approving the target agent's pending approvals, and approving the target's permissions is forbidden. Automatic review does not guarantee a successful resume; if it denies a call or asks for further approval, abort the send.
-- The read-back verification in step 7 is what allows the run to proceed without user confirmation. Without it, a run could report success while the schedule fires with a default model, in plan mode, or with the placeholder prompt still in place.
+- `create_heartbeat` requires an agent-scoped session and targets the caller itself. No new agent is created, so there is no provider, model, mode, or feature configuration to inspect, and there is no placeholder, pause, or enable step.
+- A heartbeat is stored as an agent-targeted schedule, but the schedule MCP tools (`list_schedules`, `inspect_schedule`, `update_schedule`, `pause_schedule`, `resume_schedule`, `delete_schedule`) hide or reject agent-targeted records. The only heartbeat tools are `create_heartbeat` and `delete_heartbeat`. The create response is a full summary (id, name, prompt, cadence, target, status, nextRunAt, lastRunAt, expiresAt, maxRuns) and is the only verification available; there is no way to inspect the heartbeat after creation.
+- Repeating `create_heartbeat` with the same `name` and the same target updates the existing non-completed heartbeat in place instead of creating a duplicate. The name convention is therefore load-bearing.
+- The update keeps the previous run history. With `maxRuns: 1`, an active heartbeat that already has a completed run cannot fire again even though `status` is `active` and `nextRunAt` is set, because the scheduler skips a schedule whose completed-run count has reached `maxRuns`. The create response must therefore show `lastRunAt` null.
+- A heartbeat fires as a system-injected turn on the calling agent. If that agent has an in-flight run at the fire moment, the run is recorded as failed and the turn does not start; failed runs count toward `maxRuns`, so a one-shot heartbeat is not retried. Archiving the caller completes and cancels its heartbeats.
+- The fire-time turn runs under the calling agent's current mode and permissions. If the send needs approval, is denied, or the agent is waiting for input, the resume does not happen unattended. The prompt must tell the agent to report and finish rather than retry.
+- The heartbeat prompt is delivered as system-injected context (`<paseo-system>`), not as a user turn. Write it as a self-contained instruction; do not rely on the user reading it.
+- Because the heartbeat cannot be inspected later, the run cannot confirm that it fired or that the send succeeded. Do not assert a successful resume.
 
-## Helper Settings by Provider
-
-Identify the helper's provider/model, and pass that provider, the target's `cwd`, and the model to use (as `settings.model`) to `paseo_inspect_provider`. The target agent and the helper do not necessarily use the same provider. Check the returned modes/features and the current argument specification of the MCP, then follow the section for the relevant provider.
-
-Common to all providers:
-
-- In the schedule MCP as of this writing, `create_schedule` has no mode argument; change it with `mode` in `update_schedule`. There are no arguments to change provider options or features. Do not guess and pass unpublished arguments such as `settings`, `providerOptions`, or `featureValues`. Even if extra arguments are accepted, the update may ignore them.
-- `create_schedule` has no model argument either. Set the helper's model explicitly with `model` in `update_schedule` while the schedule is paused. Without it the new agent falls back to the provider's default model, which may be unrelated to the caller (for example, a small on-device VLM such as Reka Edge for OpenCode). Do not assume the model inherits from the caller.
-- Set `mode` explicitly to the value in each section. After saving, confirm that the mode ID for the schedule's new-agent launch configuration (e.g., `target.config.modeId`) was saved.
-- Rely on a setting that has no update path only when you can confirm, from the inherited settings and defaults, that it meets the conditions in each section. Do not judge the inherited value from a query without a model or from an empty features list alone.
-- If the required mode or feature cannot be set and verified through the MCP, or the provider is disabled, abort creation. Do not compensate by changing the CLI, the SDK, global settings, or the settings of the caller or the target agent.
-
-### Codex (`codex`)
-
-- mode: `auto-review`. `auto` is Default Permissions, not the automatic review mode.
-- Abort condition: `auto-review` is not offered or unavailable. Do not switch to `full-access`.
-- Abort condition: the `plan_mode` feature is enabled. The current MCP cannot disable it, so proceed only when you can confirm that the inherited value is disabled. If the MCP supports feature updates, set it to disabled.
-- Verification: mode is `auto-review` and `plan_mode` is disabled.
-
-### Claude Code (`claude`)
-
-- mode: `auto`. The model's classifier automatically reviews permission requests. Change to `auto` even when `plan` is inherited. Do not reuse Codex's `auto-review` or `plan_mode` feature.
-- Abort condition: `auto` is not offered or unavailable. Do not switch to `bypassPermissions`.
-- Abort condition: approval prompts remain, for example because of explicit ask rules or MCP tools that require user interaction, so the four required tools cannot run unattended.
-- Verification: mode is `auto`, not `plan`.
-
-### OpenCode (`opencode`)
-
-- mode: `build` (if it exists in the list). The mode selects which agent to use; it does not specify automatic review.
-- Permissions: not restricted. OpenCode has no automatic review mechanism, so unlike Codex and Claude Code, blanket approval through `auto_accept` is allowed as an exception. To keep the helper from stopping on a pending approval, `auto_accept` is always `true`.
-- Abort condition: the inherited `auto_accept` cannot be confirmed to be `true` (`false` or unknown). The current MCP cannot set it, so judge by the inherited value. If the MCP supports feature updates, set `true` explicitly.
-- Verification: mode is `build`, `auto_accept` is `true`, and `target.config.model` is the explicitly set model.
-- The only safeguard is the prohibition in the prompt. State explicitly in the final report that there are no runtime constraints.
-
-Sources for these specifications: [Codex Auto-review](https://learn.chatgpt.com/docs/sandboxing/auto-review), [Claude Code permission modes](https://code.claude.com/docs/en/permission-modes), [OpenCode agents](https://opencode.ai/docs/agents/), [Paseo provider options](https://github.com/getpaseo/paseo/blob/main/public-docs/sdk/provider-options.md). At run time, the tool specifications and provider information of the connected Paseo take precedence.
+At run time, the connected Paseo tool specifications and behavior take precedence over this description.
 
 ## Procedure
 
-### 0. Check the Paseo MCP
+### 0. Check the Paseo MCP and Agent Scope
 
 - First confirm that the Paseo MCP tools are visible. If they are not, report this to the user and stop.
-- If the MCP is not visible, do not switch to the CLI or any other means of operation.
-- Confirm that you can use the required create, update, pause, verify, enable, and delete tools, and handle the provider-specific settings above. If it turns out that a required setting cannot be specified or verified, do not create the schedule.
+- Confirm that `create_heartbeat` and `delete_heartbeat` are available. If they are not, report and stop.
+- Confirm that the session is agent-scoped: `create_heartbeat` needs the caller's agent ID. If the tool is missing, or it fails with an agent-scope error, report and stop. Do not fall back to a new-agent schedule, the CLI, a background sleep, or any other mechanism.
+- Confirm that you can use `get_agent_status`, `get_agent_activity`, `list_pending_permissions`, and `send_agent_prompt`. If a required tool cannot be used, do not create.
 
 ### 1. Identify the Target (Read-Only)
 
@@ -96,12 +65,11 @@ Sources for these specifications: [Codex Auto-review](https://learn.chatgpt.com/
 
 ### 2. Check the State Beforehand (Read-Only)
 
-To prevent duplicate sends and destroying work in progress, check four things before creating.
+To prevent duplicate sends and destroying work in progress, check three things before creating.
 
 - `paseo_get_agent_status`: if the status is running, or `requiresAttention` is set, do not create or send (a running turn would be replaced by `send_agent_prompt`).
 - `paseo_get_agent_activity`: confirm that the latest activity ends with a limit notice (to corroborate the reason for stopping). Record the absolute date, time, and time zone at which the activity was read; step 6 needs it. If the notice cannot be corroborated, that becomes an item for the single question in step 4.
-- `paseo_list_pending_permissions`: if the target has pending approvals, do not create a schedule; report this to the user.
-- `paseo_list_schedules`: if an active or paused schedule already targets the same agent, do not create a second one. Report the existing schedule ID and, when it has one, its next run time, then stop. A schedule record carries no target agent ID, so match on the `name` convention `resume-<target short-id>-agent` or on the target's agent ID appearing in the prompt. Treat a schedule that still holds the placeholder prompt as a duplicate too.
+- `paseo_list_pending_permissions`: if the target has pending approvals, do not create a heartbeat; report this to the user.
 
 If any of these cannot be retrieved, do not create or send while the state is unknown. If approval is denied, do not retry the same operation or work around it by another route; report the items that could not be retrieved and stop. These outcomes are not resolved by asking the user for permission to continue; the one item from this step that the question may cover is an uncorroborated limit notice.
 
@@ -115,53 +83,44 @@ If any of these cannot be retrieved, do not create or send while the state is un
 
 - Ask only when steps 1–3 left an item open: an inferred target, an unreadable time zone, a missing reset time, or an uncorroborated limit notice.
 - Ask once, after the read-only work and before anything is created or sent. Put every open item in that one question.
-- Say what an uncorroborated notice means for the helper: it will rely on the recorded observation time instead of on matching the notice text.
-- When the question was asked, repeat the four checks of step 2 against the confirmed target immediately before the first side effect. The answer may name a different agent, and time passes while it is awaited. These are re-checks, not a second question.
-- A re-check that finds the target no longer waiting on a limit is not a question and not a reason to continue: if a corroborated limit notice is no longer the latest activity, or activity after the `Observed at` time shows the target was already resumed, stop and report that it appears already resumed or that the situation changed. When the notice was never corroborated and the user chose to continue, only the second condition applies. In an immediate-send run there is no helper to catch this later, so this check is the only safeguard.
+- Say what an uncorroborated notice means for the heartbeat turn: it will rely on the recorded observation time instead of on matching the notice text.
+- When the question was asked, repeat the three checks of step 2 against the confirmed target immediately before the first side effect. The answer may name a different agent, and time passes while it is awaited. These are re-checks, not a second question.
+- A re-check that finds the target no longer waiting on a limit is not a question and not a reason to continue: if a corroborated limit notice is no longer the latest activity, or activity after the `Observed at` time shows the target was already resumed, stop and report that it appears already resumed or that the situation changed. When the notice was never corroborated and the user chose to continue, only the second condition applies. In an immediate-send run there is no heartbeat to catch this later, so this check is the only safeguard.
 - After the answer, do not ask again in this run. If nothing was open, ask nothing and go straight to step 5.
 - If a re-check hits a stop condition, report and stop. If no user can answer, stop and report.
 
 ### 5. Decide the Scheduled Resume Time
 
 - The scheduled resume time is the reset date and time confirmed in steps 3–4 plus five minutes. Example: reset at 2026-09-23 23:10 JST → resume at 23:15 JST the same day. When the addition crosses a day, month, or year boundary, use the resulting date and time.
-- Even if the reset time is already in the past, create the schedule at the scheduled resume time as long as that is in the future. Do not restart the five-minute count from the time the request was received.
-- If the scheduled resume time has already been reached, send `paseo_send_agent_prompt` directly and exactly once, after repeating the status, activity, and pending-approval checks immediately before the send as described in step 4, and report the result. Do not also create a schedule in that run. No question is needed for the immediate send itself; the question in step 4, if any, already covered the target.
+- Even if the reset time is already in the past, create the heartbeat at the scheduled resume time as long as that is in the future. Do not restart the five-minute count from the time the request was received.
+- If the scheduled resume time has already been reached, send `paseo_send_agent_prompt` directly and exactly once, after repeating the status, activity, and pending-approval checks immediately before the send as described in step 4, and report the result. Do not also create a heartbeat in that run. No question is needed for the immediate send itself; the question in step 4, if any, already covered the target.
+- The heartbeat fires once. If the calling agent is mid-turn or blocked by a permission request at that moment, the run fails and is not retried. State this in the final report; do not promise a resume.
 
-### 6. Create the Schedule
+### 6. Create the Heartbeat
 
-To keep the resume prompt from being sent with an unverified launch configuration, create the schedule with a placeholder prompt, and finish configuration and verification while it is paused. If the scheduled resume time arrives before the configuration is verified, delete the schedule and use the immediate send in step 5 instead.
+There is no pause step. Create the heartbeat with the final prompt so it is active immediately.
 
-1. Create a one-shot new-agent schedule with `paseo_create_schedule`. Use the following placeholder as the initial prompt.
+1. Call `paseo_create_heartbeat` with the settings below. Do not create it with a placeholder prompt.
+2. The tool returns the stored summary. If the call fails, report the reason and stop; do not fall back.
+3. If the call succeeds, verify it in step 7. Do not create a second heartbeat in the same run.
 
-   ```
-   This schedule is under configuration verification. Do not call any tools, send to any agent,
-   edit the repository, or approve any permissions. Report "under configuration verification" and finish.
-   ```
+Settings:
 
-2. Using the returned schedule ID, immediately pause it with `paseo_pause_schedule`. Confirm with `paseo_inspect_schedule` that it is paused and has not fired. If the placeholder prompt has already fired, delete the schedule and stop; do not rerun with the same schedule.
-3. While it is paused, set the helper's provider and model explicitly with `paseo_update_schedule` (`provider` and `model`), and set the provider-specific mode. If updating the required permissions or features is supported by the current MCP, set those as well. Finally, replace `prompt` with the helper template below.
-4. Enable it with `paseo_resume_schedule` only if it passes the verification in step 7. If an update or verification fails, delete the schedule with `paseo_delete_schedule`, include the reason and the items that could not be verified in the final report, and — when the scheduled resume time has already passed — do the single immediate send in step 5 after the deletion. Do not leave a paused schedule behind. If the pause operation itself fails, do not replace the prompt with the real one; delete the schedule and stop.
+- `prompt`: the heartbeat prompt template below, filled in with the target ID, the limit notice, the absolute time you read the activity, and the scheduled resume date and time.
+- `cron`: build a one-shot date cron from the scheduled resume time in step 5. Example: reset at 2026-09-23 23:10 JST → resume at 23:15 JST the same day → `15 23 23 9 *`. If the reset is at 2026-09-30 23:58 JST, the resume is at 2026-10-01 00:03 JST in the next month → `3 0 1 10 *`. Do not use a cron without the date fields; it would fire on the next matching day, not at the intended date.
+- `timezone`: the one determined in steps 3–4 (e.g., `Asia/Tokyo`).
+- `name`: `resume-<target short-id>-agent`. Keep this form; repeating it with the same target updates the heartbeat instead of duplicating it.
+- `maxRuns`: 1.
+- `expiresIn`: a relative duration that lasts until the scheduled resume time with at least one hour of margin after firing. A one-shot date cron fires once a year, so without an expiry a meaningless heartbeat would remain.
 
-If `paseo_delete_schedule` itself fails, do not enable the schedule. Include its ID in the final report for manual deletion; that is the one case where the run leaves a schedule behind. The immediate send in step 5 may still proceed only because the leftover schedule is paused and cannot fire; if its paused state cannot be confirmed, do not send.
-
-Common settings at creation:
-
-- `cron`: build a one-shot cron from the scheduled resume time in step 5. Example: reset at 2026-09-23 23:10 JST → resume at 23:15 JST the same day → `15 23 23 9 *`. If the reset is at 2026-09-30 23:58 JST, the resume is at 2026-10-01 00:03 JST in the next month → `3 0 1 10 *`.
-- `timezone`: the one determined in steps 3–4 (e.g., `Asia/Tokyo`)
-- `maxRuns: 1`
-- `expiresIn`: a relative duration that lasts until the scheduled resume time with at least one hour of margin after firing. A one-shot cron fires once a year, so without an expiry a meaningless schedule would remain.
-- Helper settings: provider and model do not reliably inherit from the caller; pass the provider at creation, then set the concrete model explicitly with `update_schedule` and confirm the saved values. `cwd` is the target agent's cwd, with `isolation: local`. Mode and features follow the provider-specific settings above.
-- `name`: `resume-<target short-id>-agent`. Keep this form; step 2 matches on it to detect duplicates.
-
-Helper prompt template (fill in the target ID, the limit notice, the absolute time you read the activity, and the scheduled resume date and time):
+Prompt template (fill in the target ID, the limit notice, the absolute time you read the activity, and the scheduled resume date and time):
 
 ```
-Resume the target agent (<agent-id>) at or after <scheduled resume date, time, and time zone>.
+This is the scheduled resume heartbeat for target agent (<agent-id>) at or after <scheduled resume date, time, and time zone>.
 Confirmed limit notice: <the limit notice and information identifying when it occurred>
 Observed at: <absolute date, time, and time zone at which the latest activity was read>
-Do not edit the repository, and do not approve permissions for the target or any other agent.
-Use only the following four Paseo MCP tools. If your own automatic review denies a call, or a tool
-approval prompt, a retrieval error, or an unknown state arises, do not send; report the reason and finish.
+Do not edit files, and do not approve permissions for the target or any other agent. Do not do other work.
+Use only the following four Paseo MCP tools. If a permission prompt, a denial, a retrieval error, or an unknown state arises, do not send; report the reason and finish.
 Do not retry a denied operation or work around it by another route such as the CLI.
 
 1. Check the target's state with get_agent_status. If it is running or requiresAttention,
@@ -176,37 +135,44 @@ Do not retry a denied operation or work around it by another route such as the C
    did not send, or the result is unknown, and why, then finish.
 ```
 
-When the limit notice could not be corroborated and the user chose to continue anyway, make two substitutions. Label the notice `Reported limit notice (not corroborated):` instead of `Confirmed limit notice:`, so the helper does not treat it as verified. Then replace item 2 with: check the latest activity; if any activity newer than the `Observed at` time exists, or there are signs the target has been resumed since the `Observed at` time, do nothing and finish; otherwise continue to item 3.
+When the limit notice could not be corroborated and the user chose to continue anyway, make two substitutions. Label the notice `Reported limit notice (not corroborated):` instead of `Confirmed limit notice:`, so the heartbeat turn does not treat it as verified. Then replace item 2 with: check the latest activity; if any activity newer than the `Observed at` time exists, or there are signs the target has been resumed since the `Observed at` time, do nothing and finish; otherwise continue to item 3.
 
-The helper is forbidden to edit or to approve the target's permissions in order to protect the target's dirty worktree (uncommitted changes in progress). Distinguish the prohibition in the prompt from constraints on execution permissions, and do not assert that the environment cannot be edited. In OpenCode there are no constraints on execution permissions, and the prohibition in the prompt is the only safeguard.
+The heartbeat turn is forbidden to edit files or to approve the target's permissions. This keeps the run to a single send and avoids side effects in the calling agent's workspace. Distinguish the prohibition in the prompt from constraints on execution permissions, and do not assert that the environment cannot be edited. The prohibition in the prompt is the only safeguard when the calling agent's mode allows writes.
 
-### 7. Verify After Creation
+### 7. Verify the Create Response
 
-Before enabling, check the following with `paseo_inspect_schedule`. Read the returned new-agent launch configuration. Do not conclude that a setting took effect only because the update request returned success.
+Because heartbeats cannot be inspected after creation, the create response is the only evidence. Read the returned summary directly; do not conclude that a setting took effect only because the call returned success.
 
-- cron and timezone are as intended
-- `maxRuns=1`, and the expiry leaves at least one hour of margin after firing
-- It is paused and has not fired, and the prompt is the real template, filled in with the observed time
-- When the notice could not be corroborated, the prompt carries `Reported limit notice (not corroborated):` and the substituted item 2
-- provider/model/cwd and the provider-specific mode are as intended, and `target.config.model` contains the explicitly set model rather than being empty or a provider default
-- The verification items in the relevant provider section can be confirmed, including inherited settings and defaults
+- `id` is present.
+- `name` is `resume-<target short-id>-agent`.
+- `prompt` is the real template, filled in with the target ID, the limit notice, the observed time, and the scheduled resume date and time.
+- When the notice could not be corroborated, the prompt carries `Reported limit notice (not corroborated):` and the substituted item 2.
+- `cadence.type` is `cron`, `cadence.expression` is the intended one-shot cron, and `cadence.timezone` is the intended time zone.
+- `target.type` is `agent`; the tool sets it to the calling agent.
+- `status` is `active`, `maxRuns` is 1, and `expiresAt` leaves at least one hour of margin after the scheduled resume time.
+- `nextRunAt` matches the scheduled resume time (mind the UTC notation: 2026-09-23 23:15 JST = 14:15Z).
+- `lastRunAt` is null. With `maxRuns: 1`, a heartbeat whose response already carries a run history will not fire again.
 
-If any item cannot be confirmed, delete the schedule and include the reason and the unverified items in the final report. When the scheduled resume time has already passed, do the single immediate send in step 5 after the deletion. While paused, `nextRunAt` may be empty, so do not treat an empty value as a date mismatch. Confirm the intended next fire time from cron/timezone, and right before enabling, confirm again that the scheduled resume time is in the future.
+If any item cannot be confirmed, delete the heartbeat with `paseo_delete_heartbeat` and include the reason and the unverified items in the final report. If the response shows `lastRunAt` is set or `status` is `completed`, report that fact and do not resend. Otherwise, if the deletion succeeded and the scheduled resume time has already passed, do the single immediate send in step 5. If the deletion succeeded, say that no heartbeat remains. If the deletion failed, do not send; report the heartbeat ID and the actual state from the response. Only an active heartbeat with `lastRunAt` null may still fire; a `completed` heartbeat, or an active one whose `lastRunAt` is set under `maxRuns: 1`, will not fire again.
 
-After enabling, check the state again with `paseo_inspect_schedule`. If it has not fired, confirm that `nextRunAt` matches the scheduled resume time (five minutes after the reset time) (mind the UTC notation: 2026-09-23 23:15 JST = 14:15Z). If they do not match, pause it so it cannot fire at the wrong time, then delete it; if the pause itself fails, leave it alone and report the schedule ID, the mismatch, and that it remains enabled and may fire at the wrong time. If the deletion fails after a successful pause, report the schedule ID, the mismatch, and that it is paused and must be deleted by hand. If it has already fired, report that fact and do not resend.
+### 8. Report
 
-The run ends with a single report; a run that stops early uses that same report. Include: the schedule ID (or the fact that the resume was sent immediately), the target ID, the scheduled resume date and time with the time zone used and where it came from, the helper's provider/model/mode, and the verification results. Say so when anything was inferred rather than stated by the user, when the limit notice was not corroborated, and when the notice and the user disagreed on the time zone. For OpenCode, also report that there are no runtime constraints and only the prohibition in the prompt. This verifies the launch configuration; it does not confirm the effective permissions after firing or a successful resume. Automatic review may also deny calls, so do not assert "it will definitely resume" or "it has resumed".
+The run ends with a single report; a run that stops early uses that same report. Include: the heartbeat ID, the target ID, the scheduled resume date and time with the time zone used and where it came from, the observed-at time, and the verification results. For a run that sent immediately, say that the resume was sent immediately and no heartbeat was created. Say so when anything was inferred rather than stated by the user, and when the notice and the user disagreed on the time zone.
+
+State the limits of what was verified: the heartbeat is a one-shot that runs on this agent; archiving this agent cancels it; if this agent is mid-turn or blocked by a permission request at the scheduled time, the run fails and is not retried; the heartbeat cannot be inspected after creation, so the fire and its outcome cannot be confirmed. When the notice could not be corroborated, say so. If a heartbeat for the same target may have been created outside this procedure (by another agent or under a different name), say that this run cannot detect it. Do not assert "it will definitely resume" or "it has resumed".
 
 Confirming the resume after firing is outside the scope of this procedure. Only when the user explicitly asks, check the target's status/activity and report whether it succeeded.
 
 ## Prohibitions
 
 - Ask at most once per run, and only for the cases listed in "The Only Cases That Justify a Question". Do not ask about a target the user named, about a time zone or reset time that is readable, or about a limit notice that is corroborated.
-- Do not create a second schedule for an agent that already has an active or paused one.
+- Do not create a second heartbeat for the same target from this agent; use the same name so the create updates the existing one.
 - Do not send a prompt while the target is running, requires attention, or has pending approvals.
-- Do not leave an enabled schedule in place while also sending immediately. Creating, deleting, and then sending after a failed setup is the only allowed combination, and the schedule must be gone or confirmed paused before the send.
+- Do not leave an active heartbeat in place while also sending immediately. Creating, deleting, and then sending after a failed setup is the only allowed combination, and the heartbeat must be confirmed deleted before the send.
 - Do not assert "resumed" before verifying the run.
-- Do not allow the helper to change the target's worktree or approve permissions.
-- Do not resolve a denial by the helper's automatic review or the target's pending approvals by retrying, using another route such as the CLI, or bypassing approval.
-- Do not enable a schedule whose settings are unverified. Do not compensate by changing the permissions of the target agent or the caller.
-- Do not leave a paused schedule behind after a failed setup. Only a failed `paseo_delete_schedule` may leave one, and then its ID is reported for manual deletion.
+- Do not let the heartbeat turn edit files or approve permissions.
+- Do not resolve a denial by retrying, using another route such as the CLI, or bypassing approval.
+- Do not leave a heartbeat whose create response is unverified. Delete it; if deletion fails, report its ID.
+- Do not fall back to a new-agent schedule, the CLI, background sleep, or any other mechanism when the heartbeat cannot be created. Report and stop.
+- Do not rely on the schedule tools to inspect, pause, resume, update, or delete a heartbeat; only `create_heartbeat` and `delete_heartbeat` operate on it.
+- Do not change the permissions of the target agent or the caller to make the heartbeat work.
