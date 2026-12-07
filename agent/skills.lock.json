@@ -6,6 +6,13 @@
     "ref": "main",
     "url": "https://github.com/kotek-7/dotfiles.git"
   },
+  "imozuru": {
+    "commit": "d33a9d8b261293b6051ec74f135f6b726d58b1be",
+    "exclude": [],
+    "path": "skills/imozuru",
+    "ref": "main",
+    "url": "https://github.com/MaryCache/imozuru.git"
+  },
   "playwright-cli": {
     "commit": "b85c7a736bb473bf55b584e54a09ffa698d6d871",
     "exclude": [],
