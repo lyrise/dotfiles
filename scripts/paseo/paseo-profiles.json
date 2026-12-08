@@ -16,18 +16,28 @@
         }
       ],
       "enabled": true
+    },
+    "codex-verifier": {
+      "requires": "codex",
+      "extends": "codex",
+      "label": "Codex / Verifier",
+      "options": {
+        "sandbox_mode": "read-only",
+        "approval_policy": "never"
+      },
+      "enabled": true
     }
   },
   "profiles": [
     {
-      "requires": "opencode",
+      "requires": "codex",
       "id": "verifier-gpt",
       "name": "Verifier (GPT)",
-      "provider": "opencode",
-      "model": "opencode-go/gpt-6-luna",
-      "modeId": "plan",
+      "provider": "codex-verifier",
+      "model": "gpt-6-luna",
+      "modeId": "auto",
       "thinkingOptionId": "high",
-      "notes": "family: gpt / priority: 1 / チェック検証用。OpenCode の plan はグローバル権限で上書きされ書き込めるため、読み取り専用は指示と呼び出し側の事後検知で担保する。"
+      "notes": "family: gpt / priority: 1 / チェック検証用。Codex の読み取り専用サンドボックスを使い、権限昇格を許可しない。"
     },
     {
       "requires": "opencode",
