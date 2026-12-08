@@ -58,3 +58,8 @@ eval "$(mise activate zsh --shims)"
 if [ -e ~/.zshenv.local ]; then
     . ~/.zshenv.local
 fi
+
+# rust compiler cache
+if (( ! ${+RUSTC_WRAPPER} )) && (( $+commands[kache] )); then
+    export RUSTC_WRAPPER="${commands[kache]}"
+fi

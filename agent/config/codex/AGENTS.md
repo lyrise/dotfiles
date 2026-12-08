@@ -26,8 +26,8 @@
 - `AGENT_TEMP_DIR` が未設定のときはその旨を報告して通常どおり `/tmp` を使う。指すディレクトリが存在しないときは `mkdir -p` してから使う
 
 ### Rust
-- サンドボックス内で Cargo が Rust コンパイラを起動し得るコマンド（`build`、`check`、`test`、`clippy`、`run`、`doc` など）を実行するときは、最初から `RUSTC_WRAPPER= cargo ...` として sccache を無効化する
-- `fmt`、`metadata`、`clean` など Rust コンパイラを起動しない Cargo コマンドは対象外とする
+- サンドボックス内で Cargo を実行するときは、設定済みのコンパイララッパー（Kache など）をそのまま使う
+- ラッパーのキャッシュディレクトリやデーモンのソケットへのアクセス制限が原因で失敗した場合に限り、そのコマンドを `RUSTC_WRAPPER= cargo ...` で再実行する
 
 ## ツール・スキル
 
