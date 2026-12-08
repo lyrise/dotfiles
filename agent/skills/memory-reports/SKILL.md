@@ -12,7 +12,7 @@ description: Use the reports area of the directory pointed to by the AGENT_MEMOR
 ```
 $AGENT_MEMORY_DIR/reports/    # Immutable. Point-in-time reports that are never changed once written
 ├── YYYY-MM-DD-<topic>.md
-└── archived/                 # Old reports replaced by a newer report on the same topic
+└── _archived/                 # Old reports replaced by a newer report on the same topic
     └── YYYY/
         └── MM/
             └── YYYY-MM-DD-<topic>.md
@@ -27,7 +27,7 @@ $AGENT_MEMORY_DIR/reports/    # Immutable. Point-in-time reports that are never 
 
 - Search `reports/` only when past reports related to the topic are needed, and read only the notes you need.
 - Treat `reports/` as the content at the time it was written. Check current facts against the original sources or the current code as needed.
-- Open `reports/archived/YYYY/MM/` only when history or comparison with the past is needed.
+- Open `reports/_archived/YYYY/MM/` only when history or comparison with the past is needed.
 
 ## Saving
 

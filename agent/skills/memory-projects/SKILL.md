@@ -1,6 +1,6 @@
 ---
 name: memory-projects
-description: Use the projects area of the directory pointed to by the AGENT_MEMORY_DIR environment variable as a workspace, placing documents, scripts, and raw data in a per-project dir (YYYY-MM-DD-<slug>). Research results and history from an ongoing project also go in that dir. Move completed or suspended projects to projects/archived/YYYY/MM/. Create a dir only when the user explicitly asks.
+description: Use the projects area of the directory pointed to by the AGENT_MEMORY_DIR environment variable as a workspace, placing documents, scripts, and raw data in a directory named after each project without a date prefix. Research results and history from an ongoing project also go in that dir. Move completed or suspended projects to projects/_archived/YYYY/MM/. Create a dir only when the user explicitly asks.
 ---
 
 # Working with Projects
@@ -11,16 +11,16 @@ description: Use the projects area of the directory pointed to by the AGENT_MEMO
 
 ```
 $AGENT_MEMORY_DIR/projects/
-├── YYYY-MM-DD-<slug>/        # Ongoing project. The date is the creation date; the slug may be Japanese, as in reports/
-│   ├── YYYY-MM-DD-<slug>.md  # Index note (required). The file name matches the dir name
+├── <slug>/                   # Ongoing project. The slug may be Japanese
+│   ├── <slug>.md             # Index note (required). The file name matches the dir name
 │   └── ...                   # Documents, scripts, raw data, etc. Arrange freely
-└── archived/
-    └── YYYY/                 # Completed or suspended projects. YYYY is the year of the date in the dir name
-        └── MM/               # MM is the month of the date in the dir name
-            └── YYYY-MM-DD-<slug>/
+└── _archived/
+    └── YYYY/                 # Completed or suspended projects. YYYY is the year of the index note's created date
+        └── MM/               # MM is the month of the same date
+            └── <slug>/
 ```
 
-- Give the index note the same file name as the dir. `[[wikilink]]` resolves by file name, so links survive a move to archived.
+- Give the index note the same file name as the dir. `[[wikilink]]` resolves by file name, so links survive a move to `_archived/`.
 
 ## Index Note
 
@@ -30,7 +30,7 @@ frontmatter:
 ---
 title: Go independent with pxna # Required. Display name
 status: active # Required. active / hold / done
-created: 2026-10-13 # Required. Must match the date in the dir name
+created: 2026-10-13 # Required. Project creation date
 updated: 2026-10-13 # Required. Date the body was last changed
 ---
 ```
@@ -53,10 +53,10 @@ When the vault's existing notes use Japanese headings, use the Japanese equivale
 
 ## Creating and Updating
 
-- Create a project dir only when the user explicitly asks. Before creating one, check `projects/` and `projects/archived/` for a dir with the same purpose.
+- Create a project dir only when the user explicitly asks. Before creating one, check `projects/` and `projects/_archived/` for a dir with the same purpose.
 - Put research results and work history from an ongoing project inside the project dir, not in `reports/`. `reports/` is only for reports outside projects (the `memory-reports` skill).
 - Put reusable knowledge and the user's own policies in `knowledge/`, following the `memory-knowledge` skill.
-- Move a completed or suspended project to `projects/archived/YYYY/MM/` only after showing the path and destination and getting the user's approval. Use the date in the dir name for `YYYY/MM`.
+- Move a completed or suspended project to `projects/_archived/YYYY/MM/` only after showing the path and destination and getting the user's approval. Use the index note's `created` date for `YYYY/MM`. If `created` cannot be confirmed, ask the user before moving the project.
 - Ask the user before adding raw data that would bloat the repository (audio, video, large CSVs, etc.).
 - Move a script reusable across projects to `scripts/` at the vault root only after showing the path and reason and getting the user's approval.
 - For a project with a code repository, the documents in that repository are primary. Use the projects dir as a hub for plans, progress notes, and links within the vault.
