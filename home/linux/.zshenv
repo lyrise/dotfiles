@@ -60,6 +60,11 @@ if [ -e ~/.zshenv.local ]; then
 fi
 
 # rust compiler cache
-if (( ! ${+RUSTC_WRAPPER} )) && (( $+commands[kache] )); then
-    export RUSTC_WRAPPER="${commands[kache]}"
+if (( $+commands[kache] )); then
+    if (( ! ${+RUSTC_WRAPPER} )); then
+        export RUSTC_WRAPPER="${commands[kache]}"
+    fi
+    export KACHE_AUTO_CLEAN_ORPHANED_TARGETS="${KACHE_AUTO_CLEAN_ORPHANED_TARGETS-1}"
+    export KACHE_AUTO_CLEAN_UNUSED_UNITS_DAYS="${KACHE_AUTO_CLEAN_UNUSED_UNITS_DAYS-30}"
+    export KACHE_AUTO_CLEAN_OUTDATED_UNITS="${KACHE_AUTO_CLEAN_OUTDATED_UNITS-1}"
 fi
