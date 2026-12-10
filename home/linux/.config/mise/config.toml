@@ -1,5 +1,12 @@
+[settings]
+# 解決済みの版は隣の mise.lock (npm の依存グラフは locks/) に固定する。
+# Linux ホスト・Paseo コンテナ (amd64 / arm64) と Mac ホストで同じ設定を使う。
+lockfile_platforms = ["linux-x64", "linux-arm64", "macos-arm64"]
+
 [tools]
-node = "lts"
+# node はメジャーで固定する。lts にすると次の LTS へ勝手に切り替わり、
+# グローバル CLI が新 node に未対応だった場合に動かなくなる。
+node = "26"
 npm = "latest"
 python = "3.15"
 go = "1.27"
@@ -7,3 +14,12 @@ java = "temurin-27"
 sbt = "2.1"
 uv = "latest"
 "pipx:poetry" = "latest"
+
+# グローバル CLI は npm install -g ではなく npm バックエンドで管理する。
+# node のバージョンに依存しない場所に入るため、node を上げても残る。
+# 追加は `mise use -g npm:<package>@<version>`、更新はここの値を書き換えて `mise install`。
+# どちらも mise.lock を更新する。latest や "26" の解決を進めるときは `mise lock --global --bump`。
+"npm:@getpaseo/cli" = "0.20.3"
+"npm:@openai/codex" = "0.174.0"
+"npm:@opencode/cli" = { version = "2.4.4", allow_builds = ["@opencode/cli"] }
+"npm:@playwright/cli" = "0.1.25"
