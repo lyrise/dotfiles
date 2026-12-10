@@ -38,6 +38,7 @@ CONTINUE_SKILLS_DIR = ROOT / ".generated" / "continue-skills"
 CODEX_AGENT_STATE_FILENAME = ".dotfiles-agent-state.json"
 MEMORY_DIR_ENV = "AGENT_MEMORY_DIR"
 TEMP_DIR_ENV = "AGENT_TEMP_DIR"
+CLAUDE_AUTO_COMPACT_WINDOW = 400_000
 
 NAME_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 DEFAULT_REF = "main"
@@ -597,6 +598,22 @@ def disable_claude_pr_attribution(path: Path) -> None:
     print(f"updated  {path}  (Claude PR attribution disabled)")
 
 
+def set_claude_auto_compact_window(path: Path) -> None:
+    content = path.read_text(encoding="utf-8") if path.exists() else "{}\n"
+    settings = json.loads(content)
+    if not isinstance(settings, dict):
+        raise ValueError(f"Claude settings must be a JSON object: {path}")
+    if settings.get("autoCompactWindow") == CLAUDE_AUTO_COMPACT_WINDOW:
+        return
+    settings["autoCompactWindow"] = CLAUDE_AUTO_COMPACT_WINDOW
+    updated = json.dumps(settings, ensure_ascii=False, indent=2) + "\n"
+    write_text_atomic(path, updated)
+    print(
+        f"updated  {path}  "
+        f"(Claude auto-compact window set to {CLAUDE_AUTO_COMPACT_WINDOW})"
+    )
+
+
 def agent_memory_dir() -> Path | None:
     """Return the directory the memory skills operate on, or None with a warning."""
     value = os.environ.get(MEMORY_DIR_ENV)
@@ -957,6 +974,7 @@ def cmd_install(args: argparse.Namespace) -> int:
         (disable_codex_memories, codex_home() / "config.toml"),
         (disable_claude_auto_memory, Path.home() / ".claude" / "settings.json"),
         (disable_claude_pr_attribution, Path.home() / ".claude" / "settings.json"),
+        (set_claude_auto_compact_window, Path.home() / ".claude" / "settings.json"),
     ):
         try:
             update(path)
