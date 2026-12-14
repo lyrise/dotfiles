@@ -82,6 +82,9 @@ aube = { path = "locks/npm-openai-codex/0.174.0", digest = "sha256:279190b1d7b8a
 backend = "npm:@openai/codex"
 specifiers = ["0.174.0"]
 
+[tools."npm:@openai/codex".provenance]
+repository = "github.com/openai/codex"
+
 [[tools."npm:@opencode/cli"]]
 version = "2.4.4"
 aube = { path = "locks/npm-opencode-cli/2.4.4~009061c2", digest = "sha256:3ef149a94f29f2000fb949ceb87887e2dae1e67b219128d47e8f39c060209860" }
