@@ -1,9 +1,9 @@
 ---
 name: paseo-host-workspaces
-description: Procedure for creating workspaces and launching agents on a Paseo host other than the current daemon without splitting a repository into a duplicate project. Use whenever you delegate work to another Paseo host or isolated sandbox, create a worktree that must stay under its repository's project, or diagnose a Paseo project that appears twice (for example pxna and pxna-redesign-clients). Covers target-host project lookup, registering the main checkout first, passing projectId to workspace creation, passing the destination workspaceId and serverId to create_agent, verifying that no extra project appeared, and cleaning up an already-split project. Triggers include 「別ホストで」「isolated ホスト」「worktree を同じプロジェクトに」「プロジェクトが分かれた」「別ホストの立ち上げ」, "cross-host", and "remote Paseo host".
+description: Guide for keeping Paseo workspaces attached to the intended project across hosts. Use when creating a workspace or launching an agent on another host, attaching an existing worktree to a project, or diagnosing duplicate projects caused by workspace registration. Covers resolving the target project's ID, creating or reusing a workspace with that ID, launching the agent in that workspace, and repairing an existing project split. Triggers include 「別ホストで」「worktree を同じプロジェクトに」「プロジェクトが分かれた」「別ホストでagentを起動」, "cross-host", and "remote Paseo host".
 ---
 
-# Paseo: Work on Another Host Without Splitting the Project
+# Paseo: Keep Cross-Host Workspaces in the Intended Project
 
 ## Why this procedure exists
 
@@ -14,7 +14,7 @@ Paseo's project and workspace records live in the daemon, not in git.
 - The git remote only derives a `projectKey` used to group the same repository across hosts for display. It does not merge project or workspace records.
 - A worktree stays under its repository's project only when the workspace is created with the owning project's `projectId`, or when the worktree is a Paseo-owned worktree under the configured worktree root and inherits the source project.
 
-The classic symptom: the main checkout `pxna` and the manually created worktree `pxna-redesign-clients` share the same git remote but appear as two projects. The worktree is not "lost"; it was registered from its path without a `projectId`.
+The common symptom is that a main checkout and a worktree with the same git remote appear as separate projects. The worktree was registered from its path without the owning project's `projectId`.
 
 All IDs are host-local. A project ID or workspace ID from the current daemon is meaningless on another host. Always resolve them on the destination.
 
@@ -33,7 +33,7 @@ All IDs are host-local. A project ID or workspace ID from the current daemon is 
 
 ## Procedure
 
-### 1. Resolve the target project (read-only)
+### 1. Resolve the target project
 
 Find the project whose `path` is the **main checkout** (the repository root), not the worktree.
 
@@ -136,7 +136,7 @@ paseo --host "$TARGET" run \
 
 Omitting `workspaceId` on a cross-host `create_agent` lets the destination provision a workspace from the cwd, which is exactly how the split reappears. Keep the destination's `serverId`, `workspaceId`, and the returned `agentId` together; later prompts must use the same pair.
 
-### 4. Verify that no extra project appeared
+### 4. Verify the project and workspace association
 
 Run these checks immediately after creation:
 
@@ -147,7 +147,7 @@ paseo --host "$TARGET" workspace ls --json
 
 Expected:
 
-- The project list has no new entry rooted at the worktree path.
+- The project list has no unintended entry rooted at the worktree path. Registering the main checkout in step 1 may add a project.
 - The new workspace's `project` is the main project's name.
 - The workspace cwd and branch are the intended ones.
 
@@ -189,26 +189,26 @@ Paseo has no "move workspace to another project" or "merge projects" operation. 
 
 ## Minimal example
 
-Target host has no project yet; the main checkout and an existing worktree are shared with the source host.
+The target host has no project yet; the main checkout and an existing worktree are available there.
 
 ```bash
 # 1. Register the main checkout, not the worktree
-paseo --host "$TARGET" project create /Volumes/Work1/repos/omnius-labs/pxna --json
-# -> { "projectId": "prj_xxx", "path": ".../pxna", ... }
+paseo --host "$TARGET" project create /path/to/main-checkout --json
+# -> { "projectId": "prj_example", "path": "/path/to/main-checkout", ... }
 
 # 2. Attach the existing worktree to that project
 paseo --host "$TARGET" workspace create \
   --isolation local \
-  --project prj_xxx \
-  --path /Volumes/Work1/repos/omnius-labs/pxna-redesign-clients \
-  --title "client redesign docs" \
+  --project prj_example \
+  --path /path/to/existing-worktree \
+  --title "task title" \
   --json
-# -> workspace project = "omnius-labs/pxna", not "pxna-redesign-clients"
+# -> workspace project is the project rooted at /path/to/main-checkout
 
 # 3. Start the agent on the same host and workspace
 # create_agent({ serverId: "srv_target", workspaceId: "wks_yyy", ... })
 
-# 4. Confirm the project list still has one project for pxna
+# 4. Confirm there is no project rooted at the worktree path
 paseo --host "$TARGET" project ls --json
 ```
 
@@ -219,5 +219,5 @@ When the work is done, report:
 - the target host and `serverId`;
 - the project ID and root path used;
 - the workspace ID, cwd, branch, and whether it was newly created or reused;
-- the verification results (project count unchanged; workspace `projectId` matches);
+- the verification results (whether the main project already existed or was registered, no unintended project rooted at the worktree path, and the workspace `projectId` matches);
 - any duplicate left behind and why, plus anything that could not be verified.
