@@ -77,10 +77,10 @@ backend = "npm:@getpaseo/cli"
 specifiers = ["0.20.3"]
 
 [[tools."npm:@openai/codex"]]
-version = "0.174.0"
-aube = { path = "locks/npm-openai-codex/0.174.0", digest = "sha256:279190b1d7b8aee0f2e73d360826ccd377340775fcf426aecbbfbf443c48353c" }
+version = "0.179.0"
+aube = { path = "locks/npm-openai-codex/0.179.0", digest = "sha256:7b381e572993ea0343ed46a4b769a462bcfa12af14fc1a66d83b61d54119b23a" }
 backend = "npm:@openai/codex"
-specifiers = ["0.174.0"]
+specifiers = ["0.179.0"]
 
 [tools."npm:@openai/codex".provenance]
 repository = "github.com/openai/codex"
