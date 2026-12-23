@@ -71,10 +71,13 @@ checksum = "sha256:fa0711dd513fa1386bbad3962a292cb813461cb57dedf07d6eb7efe76dffe
 url = "https://registry.npmjs.org/npm/-/npm-12.2.3.tgz"
 
 [[tools."npm:@getpaseo/cli"]]
-version = "0.20.3"
-aube = { path = "locks/npm-getpaseo-cli/0.20.3", digest = "sha256:8475960454df5fe91d0a4717e53bc9c308ab15c6d18bb31debd9433bccd13455" }
+version = "0.22.4"
+aube = { path = "locks/npm-getpaseo-cli/0.22.4", digest = "sha256:7f20d366168e4244e93c5e6ab5514b133ff2a3879e71fb944ff3360710f42bb6" }
 backend = "npm:@getpaseo/cli"
-specifiers = ["0.20.3"]
+specifiers = ["0.22.4"]
+
+[tools."npm:@getpaseo/cli".provenance]
+repository = "github.com/getpaseo/paseo"
 
 [[tools."npm:@openai/codex"]]
 version = "0.179.0"
